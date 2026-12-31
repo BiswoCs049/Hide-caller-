@@ -1,0 +1,275 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Security Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isCallerIdMode(mode) {
+      return mode in ['VIRTUAL_NUMBER', 'PRIVATE_NUMBER', 'NO_CALLER_ID', 'UNKNOWN_CALLER'];
+    }
+
+    function isValidPhone(num) {
+      return num is string && num.size() >= 3 && num.size() <= 24 && num.matches('^\\+?[0-9\\-\\s\\(\\)\\*#]+$');
+    }
+
+    // --- Domain Validation Helpers ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             isOptionalString(data, 'email', 160) &&
+             isCallerIdMode(data.defaultCallerIdMode) &&
+             isOptionalString(data, 'activeVirtualNumberId', 128) &&
+             data.themePreference in ['SYSTEM', 'DARK', 'LIGHT'] &&
+             data.callNotificationsEnabled is bool &&
+             data.voipEncryptionEnabled is bool &&
+             data.indiaComplianceAccepted is bool;
+    }
+
+    function isValidVirtualNumber(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.e164Number is string && data.e164Number.size() >= 7 && data.e164Number.size() <= 20 &&
+             data.e164Number.matches('^\\+[1-9][0-9]{6,14}$') &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 40 &&
+             data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 4 &&
+             data.region is string && data.region.size() >= 1 && data.region.size() <= 60 &&
+             data.provider in ['EXOTEL_IN', 'PLIVO_IN', 'TWILIO_VOICE', 'VONAGE_SIP'] &&
+             data.status in ['ACTIVE', 'PAUSED', 'RELEASED'] &&
+             data.supportsPrivateId is bool &&
+             data.supportsInternational is bool &&
+             data.defaultNumber is bool &&
+             data.capabilities is list && data.capabilities.size() <= 6 &&
+             (data.capabilities.size() == 0 || data.capabilities[0] is string);
+    }
+
+    function isValidCallLog(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidPhone(data.remoteNumber) &&
+             isOptionalString(data, 'remoteDisplayName', 80) &&
+             data.direction in ['OUTGOING', 'INCOMING', 'MISSED'] &&
+             isCallerIdMode(data.callerIdMode) &&
+             isOptionalString(data, 'virtualNumberId', 128) &&
+             isOptionalString(data, 'virtualNumberMasked', 32) &&
+             data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 86400 &&
+             data.status in ['CONNECTED', 'COMPLETED', 'FAILED', 'MISSED', 'CANCELLED', 'BLOCKED'] &&
+             data.routeType in ['VOIP_VIRTUAL', 'SIP_PRIVATE_CLI', 'GATEWAY_PREVIEW'] &&
+             isOptionalString(data, 'errorReason', 200) &&
+             isOptionalString(data, 'encryptedNote', 2000);
+    }
+
+    function isValidBlockedNumber(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidPhone(data.phoneNumber) &&
+             isOptionalString(data, 'label', 60) &&
+             isOptionalString(data, 'reason', 160);
+    }
+
+    function isValidContact(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             isValidPhone(data.phoneNumber) &&
+             isOptionalString(data, 'encryptedNote', 1000) &&
+             data.favorite is bool;
+    }
+
+    // --- Collection Rules (Strict Per-User Isolation) ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == userId &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'defaultCallerIdMode', 'themePreference',
+                         'callNotificationsEnabled', 'voipEncryptionEnabled',
+                         'indiaComplianceAccepted', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'email', 'defaultCallerIdMode',
+                         'activeVirtualNumberId', 'themePreference',
+                         'callNotificationsEnabled', 'voipEncryptionEnabled',
+                         'indiaComplianceAccepted', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming()) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'email', 'defaultCallerIdMode',
+                         'activeVirtualNumberId', 'themePreference',
+                         'callNotificationsEnabled', 'voipEncryptionEnabled',
+                         'indiaComplianceAccepted', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Virtual Numbers
+      match /virtual_numbers/{numberId} {
+        allow get: if isOwner(userId) && isValidId(numberId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(numberId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'e164Number', 'label', 'countryCode', 'region',
+                           'provider', 'status', 'supportsPrivateId',
+                           'supportsInternational', 'defaultNumber', 'capabilities',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'e164Number', 'label', 'countryCode', 'region',
+                           'provider', 'status', 'supportsPrivateId',
+                           'supportsInternational', 'defaultNumber', 'capabilities',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidVirtualNumber(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(numberId) &&
+                         isValidVirtualNumber(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'label', 'status', 'supportsPrivateId',
+                           'supportsInternational', 'defaultNumber', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(numberId);
+      }
+
+      // Call Logs
+      match /call_logs/{callId} {
+        allow get: if isOwner(userId) && isValidId(callId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(callId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'remoteNumber', 'direction', 'callerIdMode',
+                           'durationSeconds', 'status', 'routeType',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'remoteNumber', 'remoteDisplayName', 'direction',
+                           'callerIdMode', 'virtualNumberId', 'virtualNumberMasked',
+                           'durationSeconds', 'status', 'routeType',
+                           'errorReason', 'encryptedNote', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidCallLog(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(callId) &&
+                         isValidCallLog(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'status', 'durationSeconds', 'encryptedNote',
+                           'errorReason', 'remoteDisplayName', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(callId);
+      }
+
+      // Blocked Numbers
+      match /blocked_numbers/{blockId} {
+        allow get: if isOwner(userId) && isValidId(blockId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(blockId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'phoneNumber', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'phoneNumber', 'label', 'reason', 'createdAt', 'updatedAt']) &&
+                         isValidBlockedNumber(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(blockId) &&
+                         isValidBlockedNumber(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'label', 'reason', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(blockId);
+      }
+
+      // Private Contacts
+      match /contacts/{contactId} {
+        allow get: if isOwner(userId) && isValidId(contactId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(contactId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'name', 'phoneNumber', 'favorite', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'phoneNumber', 'encryptedNote', 'favorite', 'createdAt', 'updatedAt']) &&
+                         isValidContact(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(contactId) &&
+                         isValidContact(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'phoneNumber', 'encryptedNote', 'favorite', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(contactId);
+      }
+    }
+  }
+}

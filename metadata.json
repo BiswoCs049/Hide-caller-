@@ -1,0 +1,6 @@
+{
+  "name": "PrivateCall",
+  "description": "Privacy-focused outgoing calling app with dedicated virtual numbers, caller ID privacy controls, encrypted call management, and telecom regulation compliance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

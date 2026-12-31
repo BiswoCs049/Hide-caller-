@@ -1,0 +1,165 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user privacy preferences and caller ID configuration. Never stores personal SIM phone numbers.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID owning this profile." },
+        "displayName": { "type": "string", "description": "Display alias shown only to the signed-in user." },
+        "email": { "type": "string", "description": "Lowercase verified Google email for account management." },
+        "defaultCallerIdMode": {
+          "type": "string",
+          "enum": ["VIRTUAL_NUMBER", "PRIVATE_NUMBER", "NO_CALLER_ID", "UNKNOWN_CALLER"],
+          "description": "Default outgoing caller ID display mode where legally supported."
+        },
+        "activeVirtualNumberId": { "type": "string", "description": "Document ID of the currently selected virtual number." },
+        "themePreference": {
+          "type": "string",
+          "enum": ["SYSTEM", "DARK", "LIGHT"],
+          "description": "Preferred UI color theme."
+        },
+        "callNotificationsEnabled": { "type": "boolean", "description": "Enable incoming/missed private call notifications." },
+        "voipEncryptionEnabled": { "type": "boolean", "description": "Enforce TLS/SRTP signaling and AES-256-GCM note encryption." },
+        "indiaComplianceAccepted": { "type": "boolean", "description": "User acknowledgement of Indian telecom & lawful-use regulations." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "defaultCallerIdMode",
+        "themePreference",
+        "callNotificationsEnabled",
+        "voipEncryptionEnabled",
+        "indiaComplianceAccepted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VirtualNumber": {
+      "title": "VirtualNumber",
+      "description": "Dedicated virtual phone number assigned via a licensed VoIP/TSP provider.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "e164Number": { "type": "string", "description": "E.164 formatted virtual number." },
+        "label": { "type": "string", "description": "Friendly alias such as Work, Marketplaces, or Travel." },
+        "countryCode": { "type": "string", "description": "ISO country code (IN, US, GB, SG, DE)." },
+        "region": { "type": "string", "description": "Region or city label." },
+        "provider": {
+          "type": "string",
+          "enum": ["EXOTEL_IN", "PLIVO_IN", "TWILIO_VOICE", "VONAGE_SIP"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "PAUSED", "RELEASED"]
+        },
+        "supportsPrivateId": { "type": "boolean" },
+        "supportsInternational": { "type": "boolean" },
+        "defaultNumber": { "type": "boolean" },
+        "capabilities": { "type": "array", "description": "Up to 6 capability tags such as voice_out, voice_in, private_cli." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "e164Number",
+        "label",
+        "countryCode",
+        "region",
+        "provider",
+        "status",
+        "supportsPrivateId",
+        "supportsInternational",
+        "defaultNumber",
+        "capabilities",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CallLog": {
+      "title": "CallLog",
+      "description": "Private outgoing, incoming, or missed call metadata scoped to the owner.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "remoteNumber": { "type": "string" },
+        "remoteDisplayName": { "type": "string" },
+        "direction": { "type": "string", "enum": ["OUTGOING", "INCOMING", "MISSED"] },
+        "callerIdMode": { "type": "string", "enum": ["VIRTUAL_NUMBER", "PRIVATE_NUMBER", "NO_CALLER_ID", "UNKNOWN_CALLER"] },
+        "virtualNumberId": { "type": "string" },
+        "virtualNumberMasked": { "type": "string" },
+        "durationSeconds": { "type": "integer" },
+        "status": { "type": "string", "enum": ["CONNECTED", "COMPLETED", "FAILED", "MISSED", "CANCELLED", "BLOCKED"] },
+        "routeType": { "type": "string", "enum": ["VOIP_VIRTUAL", "SIP_PRIVATE_CLI", "GATEWAY_PREVIEW"] },
+        "errorReason": { "type": "string" },
+        "encryptedNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "remoteNumber",
+        "direction",
+        "callerIdMode",
+        "durationSeconds",
+        "status",
+        "routeType",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BlockedNumber": {
+      "title": "BlockedNumber",
+      "description": "User-managed blocked phone number entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "phoneNumber": { "type": "string" },
+        "label": { "type": "string" },
+        "reason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "phoneNumber", "createdAt", "updatedAt"]
+    },
+    "PrivateContact": {
+      "title": "PrivateContact",
+      "description": "Private in-app contact entry isolated per user and never shared externally.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "phoneNumber": { "type": "string" },
+        "encryptedNote": { "type": "string" },
+        "favorite": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "phoneNumber", "favorite", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Owner-only privacy settings and caller ID defaults."
+    },
+    "/users/{userId}/virtual_numbers/{numberId}": {
+      "schema": { "$ref": "VirtualNumber" },
+      "description": "Dedicated virtual numbers belonging to the authenticated user."
+    },
+    "/users/{userId}/call_logs/{callId}": {
+      "schema": { "$ref": "CallLog" },
+      "description": "Private call history entries scoped to the authenticated user."
+    },
+    "/users/{userId}/blocked_numbers/{blockId}": {
+      "schema": { "$ref": "BlockedNumber" },
+      "description": "Blocked numbers configured by the authenticated user."
+    },
+    "/users/{userId}/contacts/{contactId}": {
+      "schema": { "$ref": "PrivateContact" },
+      "description": "Private contacts imported or saved by the authenticated user."
+    }
+  }
+}
