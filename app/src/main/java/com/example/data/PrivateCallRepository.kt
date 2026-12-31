@@ -220,7 +220,23 @@ class PrivateCallRepository(
             "updatedAt" to FieldValue.serverTimestamp(),
         )
         batch.set(newRef, payload)
-        if (makeDefault || existing.isEmpty()) {
+        val profileSnap = userDoc(uid).get().await()
+        if (!profileSnap.exists()) {
+            val initPayload = mapOf<String, Any?>(
+                "userId" to uid,
+                "displayName" to (auth.currentUser?.displayName?.trim()?.ifBlank { "Private User" }?.take(80) ?: "Private User"),
+                "email" to auth.currentUser?.email?.trim()?.lowercase()?.takeIf { it.isNotBlank() }?.take(160),
+                "defaultCallerIdMode" to CallerIdMode.PRIVATE_NUMBER.name,
+                "activeVirtualNumberId" to newRef.id,
+                "themePreference" to ThemePreference.DARK.name,
+                "callNotificationsEnabled" to true,
+                "voipEncryptionEnabled" to true,
+                "indiaComplianceAccepted" to false,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ).filterValues { it != null }
+            batch.set(userDoc(uid), initPayload)
+        } else if (makeDefault || existing.isEmpty()) {
             batch.update(
                 userDoc(uid),
                 mapOf(
@@ -250,13 +266,31 @@ class PrivateCallRepository(
                     ),
                 )
             }
-            batch.update(
-                userDoc(uid),
-                mapOf(
+            val profileSnap = userDoc(uid).get().await()
+            if (profileSnap.exists()) {
+                batch.update(
+                    userDoc(uid),
+                    mapOf(
+                        "activeVirtualNumberId" to numberId,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+            } else {
+                val initPayload = mapOf<String, Any?>(
+                    "userId" to uid,
+                    "displayName" to (auth.currentUser?.displayName?.trim()?.ifBlank { "Private User" }?.take(80) ?: "Private User"),
+                    "email" to auth.currentUser?.email?.trim()?.lowercase()?.takeIf { it.isNotBlank() }?.take(160),
+                    "defaultCallerIdMode" to CallerIdMode.PRIVATE_NUMBER.name,
                     "activeVirtualNumberId" to numberId,
+                    "themePreference" to ThemePreference.DARK.name,
+                    "callNotificationsEnabled" to true,
+                    "voipEncryptionEnabled" to true,
+                    "indiaComplianceAccepted" to false,
+                    "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp(),
-                ),
-            )
+                ).filterValues { it != null }
+                batch.set(userDoc(uid), initPayload)
+            }
             batch.commit().await()
         }
 

@@ -113,7 +113,7 @@ fun onGoogleSignInClicked(
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            onAuthError("Sign-in was cancelled. If you installed from GitHub Actions, ensure the APK's SHA-1 signing key is registered in Firebase or use the APK exported from AI Studio.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
